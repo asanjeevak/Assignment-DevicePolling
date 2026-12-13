@@ -1,23 +1,21 @@
 # Decisions
 
 ## Time spent
-About _ hours.
+About 1.5 hours on implementation and validation (approximate), 30 minutes on anlaysis/understanding requirements; the rest of the time used AI for implementation and changes/running test cases/modifications.
 
 ## Three decisions
 - **One small interface per capability.** The worker asks each connector what it can do, and anything
   unsupported stays null. I rejected one large interface, which would force connectors to throw
-  NotSupportedException, and a flags enum, which can drift from what the code really does.
+  NotSupportedException.
+- **Polling boundary:** `DevicePollingService` owns connector resolution, capability aggregation, and persistence behind `IDeviceConnectorFactory` and `IDeviceStateRepository`; the worker only consumes messages and isolates failures. This adds a focused seam but makes the use case independently testable.
 - **A poll is all or nothing.** If any call fails or times out, I keep the last good record. Saving part
   of a reading would mix old and new values under one timestamp. A vendor error also doesn't mean the
   device is offline.
-- **In-memory storage behind a repository.** A ConcurrentDictionary gives one record per device and
-  ignores older readings. I rejected EF Core InMemory (it doesn't behave like a relational database)
-  and SQLite (more setup than this needs).
+- **Capabilities:** Separate interfaces expose only readings or commands a connector supports; unsupported readings remain `null`. Switching is a command, not evidence of current on/off state, so it is not added to the polled snapshot. Included a DeviceSnapshot as a complete state instead of pulling individual properties.
+- **Persistence:** Use an in-memory dictionary keyed by `DeviceId` to demonstrate upsert without database setup. EF Core with in-memory SQLite would test relational constraints more realistically, but adds provider/dependency setup and is not required by the no-database scope. I rejected EF Core InMemory (it doesn't behave like a relational database) and SQLite (more setup than this needs).
 
 ## What I'd do next
-Retry with backoff and a circuit breaker per vendor, because a failed message is currently dropped.
-After that: a durable queue with dead-lettering, a real database and bounded parallel polling.
+Add a durable repository with a unique `DeviceId` key and integration tests against the selected database, while retaining the repository interface.
 
 ## How I used AI
-I used Claude for design options, the first version of the code and the tests.
-One thing I changed, rejected or double-checked: _
+I used an AI assistant to clarify the requirements, compare design tradeoffs, implement the solution, and draft tests and decision notes. I reviewed the code and verified the behavior with the test suite and a console run; I kept the simpler in-memory approach instead of implementing both persistence options.
