@@ -14,5 +14,4 @@ exceeds the poll timeout. A bounded in-memory channel applies backpressure; Ctrl
 worker. The `AddDevicePolling` registration defaults to finite mode for hosts and tests that should
 finish automatically.
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the architecture walkthrough, design trade-offs, persistence
-ordering guidance, and scaling considerations.
+See [ARCHITECTURE.md](ARCHITECTURE.md), [DESIGN.md](DESIGN.md) for the architecture walkthrough, design trade-offs, persistence ordering guidance, and Use case, sequence diagrams..
