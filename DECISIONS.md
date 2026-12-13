@@ -1,7 +1,7 @@
 # Decisions
 
 ## Time spent
-About 1.5 hours on implementation and validation (approximate), 30 minutes on anlaysis/understanding requirements; the rest of the time used AI for implementation and changes/running test cases/modifications.
+About 1.5 hours on implementation and validation (approximate), 30 minutes on anlaysis/understanding requirements; the rest of the time was spent on implementing the solution, modifications, and running test cases using LLM.
 
 ## Three decisions
 - **One small interface per capability.** The worker asks each connector what it can do, and anything
@@ -11,8 +11,8 @@ About 1.5 hours on implementation and validation (approximate), 30 minutes on an
 - **A poll is all or nothing.** If any call fails or times out, I keep the last good record. Saving part
   of a reading would mix old and new values under one timestamp. A vendor error also doesn't mean the
   device is offline.
-- **Capabilities:** Separate interfaces expose only readings or commands a connector supports; unsupported readings remain `null`. Switching is a command, not evidence of current on/off state, so it is not added to the polled snapshot. Included a DeviceSnapshot as a complete state instead of pulling individual properties.
-- **Persistence:** Use an in-memory dictionary keyed by `DeviceId` to demonstrate upsert without database setup. EF Core with in-memory SQLite would test relational constraints more realistically, but adds provider/dependency setup and is not required by the no-database scope. I rejected EF Core InMemory (it doesn't behave like a relational database) and SQLite (more setup than this needs).
+- **Capabilities:** Separate interfaces expose only readings or commands a connector supports; unsupported readings remain `null`. Switching is a command, not evidence of the current on/off state, so it isn't added to the polled snapshot. I have included a DeviceSnapshot as a complete state instead of pulling individual properties.
+- **Persistence:** Use an in-memory dictionary keyed by `DeviceId` to demonstrate upsert without database setup. EF Core with in-memory SQLite would test relational constraints more realistically, but adds provider/dependency setup and is not required by the no-database scope. I rejected EF Core InMemory (it doesn't behave like a relational database) and SQLite (it requires more setup than this).
 
 ## What I'd do next
 Add a durable repository with a unique `DeviceId` key and integration tests against the selected database, while retaining the repository interface.
