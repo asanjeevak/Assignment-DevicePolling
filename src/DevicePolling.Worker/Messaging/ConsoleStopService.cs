@@ -1,23 +1,21 @@
 namespace DevicePolling.Worker.Messaging;
 
-public sealed class ConsoleStopService(
-    IHostApplicationLifetime lifetime,
-    ILogger<ConsoleStopService> logger) : BackgroundService
+/// <summary>Enter stops the producer. Ctrl+C is handled by the host and cancels everything.</summary>
+public sealed class ConsoleStopListener(
+    TextReader input,
+    StopSignal stopSignal,
+    ILogger<ConsoleStopListener> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        logger.LogInformation("Polling continuously. Press Enter to stop.");
+        logger.LogInformation("Press Enter to stop producing, or Ctrl+C to cancel at once.");
 
-        try
+        // ReadLine blocks and can't be cancelled, so run it aside and stop waiting on shutdown.
+        var line = await Task.Run(input.ReadLine, stoppingToken).WaitAsync(stoppingToken);
+
+        if (line is not null) // null means there is no console input at all
         {
-            var input = await Console.In.ReadLineAsync(stoppingToken);
-            logger.LogInformation(input is null
-                ? "Console input closed; stopping polling."
-                : "Enter pressed; stopping polling.");
-            lifetime.StopApplication();
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
+            stopSignal.Stop();
         }
     }
 }

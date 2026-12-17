@@ -82,25 +82,6 @@ public class ProcessorTests
     }
 
     [Fact]
-    public async Task Acme_poll_reads_all_properties_in_one_vendor_call()
-    {
-        var connector = new AcmeSolarConnector(
-            new VendorSimulationOptions
-            {
-                Latency = TimeSpan.Zero,
-                AcmeFailEveryNthCall = 2
-            },
-            TimeProvider.System);
-
-        var state = await Build.Processor(_repository, connector).ProcessAsync(
-            _message with { Manufacturer = Manufacturer.AcmeSolar }, CancellationToken.None);
-
-        Assert.Null(state.BatteryPercent);
-        Assert.True(state.PowerWatts.HasValue);
-        Assert.True(state.IsOnline.HasValue);
-    }
-
-    [Fact]
     public async Task Connector_without_readable_capabilities_is_still_saved()
     {
         var state = await Build.Processor(_repository, new BareConnector())
@@ -129,28 +110,13 @@ public class ProcessorTests
         var processor = Build.Processor(
             _repository, new FakeConnector(_ => never.Task), TimeSpan.FromMilliseconds(50));
 
-        await Assert.ThrowsAsync<TimeoutException>(
-            () => processor.ProcessAsync(_message, CancellationToken.None));
+        var poll = processor.ProcessAsync(_message, CancellationToken.None);
 
-        Assert.Empty(await _repository.GetAllAsync(CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task Acme_simulated_hang_is_converted_to_a_poll_timeout()
-    {
-        var connector = new AcmeSolarConnector(
-            new VendorSimulationOptions
-            {
-                Latency = TimeSpan.Zero,
-                AcmeFailEveryNthCall = 0,
-                AcmeTimeoutEveryNthCall = 1
-            },
-            TimeProvider.System);
-        var processor = Build.Processor(_repository, connector, TimeSpan.FromMilliseconds(50));
-
-        await Assert.ThrowsAsync<TimeoutException>(
-            () => processor.ProcessAsync(
-                _message with { Manufacturer = Manufacturer.AcmeSolar }, CancellationToken.None));
+        // Guard: without it a regression hangs the run. WaitAsync would not do here, because
+        // it throws TimeoutException itself and the test would pass for the wrong reason.
+        var first = await Task.WhenAny(poll, Task.Delay(TimeSpan.FromSeconds(5)));
+        Assert.True(first == poll);
+        await Assert.ThrowsAsync<TimeoutException>(() => poll);
 
         Assert.Empty(await _repository.GetAllAsync(CancellationToken.None));
     }
@@ -171,7 +137,7 @@ public class ProcessorTests
 
         Assert.Equal(start, state.LastPolledAtUtc);
     }
-    
+
     [Fact]
     public async Task Missing_values_do_not_erase_known_ones()
     {
@@ -187,7 +153,7 @@ public class ProcessorTests
         Assert.Equal(90, state!.BatteryPercent);
         Assert.Equal(false, state.IsOnline);
     }
-    
+
     [Fact]
     public async Task Parallel_writes_leave_the_newest_reading()
     {
@@ -202,7 +168,7 @@ public class ProcessorTests
         var state = Assert.Single(await _repository.GetAllAsync(CancellationToken.None));
         Assert.Equal(999, state.BatteryPercent);
     }
-    
+
     [Fact]
     public async Task Empty_device_id_is_rejected()
     {
@@ -211,7 +177,7 @@ public class ProcessorTests
         await Assert.ThrowsAsync<ArgumentException>(() => processor.ProcessAsync(
             _message with { DeviceId = Guid.Empty }, CancellationToken.None));
     }
-    
+
     [Fact]
     public async Task Snapshot_is_preferred_over_separate_calls()
     {
@@ -223,5 +189,54 @@ public class ProcessorTests
         Assert.Equal(1, connector.SnapshotCalls);
         Assert.Equal(0, connector.BatteryCalls);
         Assert.Equal(42, state.BatteryPercent);
+    }
+
+    [Fact]
+    public async Task Individual_capabilities_are_read_sequentially_when_snapshot_is_absent()
+    {
+        var connector = new IndividualCapabilitiesSpyConnector();
+
+        var state = await Build.Processor(_repository, connector)
+            .ProcessAsync(_message, CancellationToken.None);
+
+        Assert.Equal(new[] { "battery", "power", "online" }, connector.Calls);
+        Assert.Equal(72, state.BatteryPercent);
+        Assert.Equal(125.5, state.PowerWatts);
+        Assert.False(state.IsOnline);
+    }
+
+    [Fact]
+    public async Task Equal_timestamp_update_is_accepted()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var current = new DeviceState(_message.DeviceId, _message.Manufacturer, 10, null, null, now);
+        await _repository.UpsertAsync(current, CancellationToken.None);
+
+        await _repository.UpsertAsync(
+            current with { BatteryPercent = 20 }, CancellationToken.None);
+
+        Assert.Equal(20,
+            (await _repository.GetAsync(_message.DeviceId, CancellationToken.None))!.BatteryPercent);
+    }
+
+    [Fact]
+    public async Task Configured_vendor_hang_times_out_and_is_not_saved()
+    {
+        var deviceId = Guid.NewGuid();
+        var connector = new VoltEvConnector(
+            new VendorSimulationOptions
+            {
+                Latency = TimeSpan.Zero,
+                HangingDevices = new HashSet<Guid> { deviceId }
+            },
+            TimeProvider.System);
+        var processor = Build.Processor(_repository, connector, TimeSpan.FromMilliseconds(50));
+        var poll = processor.ProcessAsync(
+            _message with { DeviceId = deviceId }, CancellationToken.None);
+
+        var completed = await Task.WhenAny(poll, Task.Delay(TimeSpan.FromSeconds(5)));
+        Assert.Same(poll, completed);
+        await Assert.ThrowsAsync<TimeoutException>(() => poll);
+        Assert.Null(await _repository.GetAsync(deviceId, CancellationToken.None));
     }
 }

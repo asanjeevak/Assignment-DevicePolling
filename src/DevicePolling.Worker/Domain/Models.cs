@@ -8,8 +8,6 @@ public enum Manufacturer
 
 public sealed record DevicePollMessage(Guid DeviceId, Manufacturer Manufacturer);
 
-public sealed record DeviceProperties(int? BatteryPercent, double? PowerWatts, bool? IsOnline);
-
 /// <summary>Current state of a device. A null value means "not supported / unknown".</summary>
 public sealed record DeviceState(
     Guid DeviceId,

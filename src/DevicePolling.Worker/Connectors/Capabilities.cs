@@ -7,11 +7,6 @@ public interface IDeviceConnector
     Manufacturer Manufacturer { get; }
 }
 
-public interface IDevicePropertiesReporter
-{
-    Task<DeviceProperties> GetDevicePropertiesAsync(Guid deviceId, CancellationToken cancellationToken);
-}
-
 public interface IBatteryReporter
 {
     Task<int> GetBatteryPercentAsync(Guid deviceId, CancellationToken cancellationToken);

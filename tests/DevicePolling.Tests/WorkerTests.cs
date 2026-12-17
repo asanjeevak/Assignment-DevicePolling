@@ -76,7 +76,7 @@ public class WorkerTests
         var started = new TaskCompletionSource();
         var connector = new FakeConnector(async token =>
         {
-            started.SetResult();
+            started.TrySetResult();
             await Task.Delay(Timeout.Infinite, token);
             return 0;
         });
@@ -87,7 +87,7 @@ public class WorkerTests
 
         await worker.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
 
-        Assert.True(worker.ExecuteTask!.IsCompletedSuccessfully);
+        Assert.True(worker.ExecuteTask!.IsCanceled);
         Assert.Empty(await _repository.GetAllAsync(CancellationToken.None));
         // The second message must still be queued: shutdown means stop, not "fail and carry on".
         Assert.True(_channel.Reader.TryRead(out _));
@@ -107,28 +107,5 @@ public class WorkerTests
         var states = await repository.GetAllAsync(CancellationToken.None);
         var expected = SeedProducer.Messages.Select(m => m.DeviceId).Distinct().Count();
         Assert.Equal(expected, states.Count);
-    }
-
-    [Fact]
-    public async Task Repeating_producer_continues_into_the_next_message_batch()
-    {
-        var channel = Channel.CreateBounded<DevicePollMessage>(
-            new BoundedChannelOptions(1) { SingleReader = true, SingleWriter = true });
-        var producer = new SeedProducer(
-            channel.Writer,
-            TimeProvider.System,
-            NullLogger<SeedProducer>.Instance,
-            repeatMessages: true,
-            messageInterval: TimeSpan.Zero);
-        var received = new List<DevicePollMessage>();
-
-        await producer.StartAsync(CancellationToken.None);
-        for (var i = 0; i <= SeedProducer.Messages.Count; i++)
-        {
-            received.Add(await channel.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
-        }
-        await producer.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
-
-        Assert.Equal(SeedProducer.Messages[0], received[^1]);
     }
 }

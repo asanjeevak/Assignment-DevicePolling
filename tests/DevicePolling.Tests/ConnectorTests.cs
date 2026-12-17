@@ -41,10 +41,10 @@ public class ConnectorTests
     {
         var acme = new AcmeSolarConnector(Fast, TimeProvider.System);
 
-        await acme.GetDevicePropertiesAsync(Guid.NewGuid(), CancellationToken.None);
+        await acme.IsOnlineAsync(Guid.NewGuid(), CancellationToken.None);
 
         await Assert.ThrowsAsync<HttpRequestException>(
-            () => acme.GetDevicePropertiesAsync(Guid.NewGuid(), CancellationToken.None));
+            () => acme.IsOnlineAsync(Guid.NewGuid(), CancellationToken.None));
     }
 
     [Fact]
@@ -56,5 +56,40 @@ public class ConnectorTests
 
         await Assert.ThrowsAsync<TaskCanceledException>(
             () => slow.GetBatteryPercentAsync(Guid.NewGuid(), source.Token));
+    }
+
+    [Fact]
+    public async Task AcmeSolar_can_simulate_a_hang_until_cancelled()
+    {
+        var acme = new AcmeSolarConnector(
+            new VendorSimulationOptions
+            {
+                Latency = TimeSpan.Zero,
+                AcmeFailEveryNthCall = 0,
+                AcmeTimeoutEveryNthCall = 2
+            },
+            TimeProvider.System);
+
+        await acme.GetSnapshotAsync(Guid.NewGuid(), CancellationToken.None);
+        using var source = new CancellationTokenSource(TimeSpan.FromMilliseconds(20));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => acme.GetSnapshotAsync(Guid.NewGuid(), source.Token));
+    }
+
+    [Fact]
+    public async Task VoltEV_can_simulate_vendor_owned_cancellation()
+    {
+        var deviceId = Guid.NewGuid();
+        var volt = new VoltEvConnector(
+            new VendorSimulationOptions
+            {
+                Latency = TimeSpan.Zero,
+                VendorCancelDevices = new HashSet<Guid> { deviceId }
+            },
+            TimeProvider.System);
+
+        await Assert.ThrowsAsync<TaskCanceledException>(
+            () => volt.GetSnapshotAsync(deviceId, CancellationToken.None));
     }
 }

@@ -13,10 +13,11 @@ public static class ServiceRegistration
         this IServiceCollection services,
         VendorSimulationOptions? simulation = null,
         PollingOptions? polling = null,
-        bool repeatMessages = false,
-        TimeSpan? messageInterval = null)
+        ProducerOptions? producer = null)
     {
         services.AddSingleton(TimeProvider.System);
+        services.AddSingleton(producer ?? new ProducerOptions());
+        services.AddSingleton<StopSignal>();
         services.AddSingleton(simulation ?? new VendorSimulationOptions());
         services.AddSingleton(polling ?? new PollingOptions());
 
@@ -34,17 +35,8 @@ public static class ServiceRegistration
         services.AddSingleton<DeviceStateReader>();
         services.AddSingleton<DevicePollProcessor>();
 
-        services.AddHostedService<SeedProducer>(serviceProvider => new SeedProducer(
-            channel.Writer,
-            serviceProvider.GetRequiredService<TimeProvider>(),
-            serviceProvider.GetRequiredService<ILogger<SeedProducer>>(),
-            repeatMessages,
-            messageInterval ?? TimeSpan.FromMilliseconds(500)));
+        services.AddHostedService<SeedProducer>();
         services.AddHostedService<PollingWorker>();
-        if (repeatMessages)
-        {
-            services.AddHostedService<ConsoleStopService>();
-        }
         return services;
     }
 }

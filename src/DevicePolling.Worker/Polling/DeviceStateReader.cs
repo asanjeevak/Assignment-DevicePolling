@@ -3,7 +3,7 @@ using DevicePolling.Worker.Domain;
 
 namespace DevicePolling.Worker.Polling;
 
-/// <summary>Reads a connector snapshot or only the capabilities it implements.</summary>
+/// <summary>Reads only the capabilities a connector implements.</summary>
 public sealed class DeviceStateReader(TimeProvider timeProvider)
 {
     public async Task<DeviceState> ReadAsync(
@@ -12,20 +12,12 @@ public sealed class DeviceStateReader(TimeProvider timeProvider)
         // Taken before the calls: a slow poll that started earlier must not look newer.
         var observedAt = timeProvider.GetUtcNow();
 
-        if (connector is IDevicePropertiesReporter propertiesReporter)
+        // Prefer one round trip when the vendor offers it.
+        if (connector is ISnapshotReporter s)
         {
-            var properties = await propertiesReporter.GetDevicePropertiesAsync(deviceId, cancellationToken);
-            return new DeviceState(
-                deviceId, connector.Manufacturer, properties.BatteryPercent,
-                properties.PowerWatts, properties.IsOnline, observedAt);
-        }
-
-        if (connector is ISnapshotReporter snapshotReporter)
-        {
-            var snapshot = await snapshotReporter.GetSnapshotAsync(deviceId, cancellationToken);
-            return new DeviceState(
-                deviceId, connector.Manufacturer, snapshot.BatteryPercent,
-                snapshot.PowerWatts, snapshot.IsOnline, observedAt);
+            var snapshot = await s.GetSnapshotAsync(deviceId, cancellationToken);
+            return new DeviceState(deviceId, connector.Manufacturer,
+                snapshot.BatteryPercent, snapshot.PowerWatts, snapshot.IsOnline, observedAt);
         }
 
         // Calls are sequential on purpose: kinder to vendor rate limits and easier to reason about.

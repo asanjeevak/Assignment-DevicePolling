@@ -13,41 +13,50 @@ public sealed class PollingWorker(
     {
         await Task.Yield(); // let host startup finish before consuming
 
-        try
+        int saved = 0, notSaved = 0;
+
+        await foreach (var message in messages.ReadAllAsync(stoppingToken))
         {
-            await foreach (var message in messages.ReadAllAsync(stoppingToken))
+            var device = $"{message.Manufacturer} {message.DeviceId.ToString()[..8]}";
+            try
             {
-                try
-                {
-                    var state = await processor.ProcessAsync(message, stoppingToken);
-                    logger.LogInformation("Saved {State}", state);
-                }
-                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-                {
-                    logger.LogInformation("Poll cancelled during shutdown for {Manufacturer} device {DeviceId}",
-                        message.Manufacturer, message.DeviceId);
-                    return;
-                }
-                catch (Exception ex) when (
-                    ex is HttpRequestException or TimeoutException or OperationCanceledException)
-                {
-                    logger.LogWarning("Poll failed for {Manufacturer} device {DeviceId}: {Error}",
-                        message.Manufacturer, message.DeviceId, ex.Message);
-                }
-                catch (Exception ex) // unexpected: keep the stack trace, keep consuming
-                {
-                    logger.LogError(ex, "Unexpected error for {Manufacturer} device {DeviceId}",
-                        message.Manufacturer, message.DeviceId);
-                }
+                var state = await processor.ProcessAsync(message, stoppingToken);
+                saved++;
+                logger.LogInformation("[SAVED]     {Device} battery={Battery} watts={Watts} online={Online}",
+                    device, state.BatteryPercent?.ToString() ?? "n/a", state.PowerWatts?.ToString() ?? "n/a",
+                    state.IsOnline?.ToString() ?? "n/a");
+                continue;
             }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            logger.LogInformation("Polling worker stopped.");
-            return;
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                logger.LogWarning("[SHUTDOWN]  {Device} poll cancelled, nothing saved", device);
+                throw;
+            }
+            catch (TimeoutException ex)
+            {
+                logger.LogWarning("[TIMEOUT]   {Device} {Reason}", device, ex.Message);
+            }
+            catch (OperationCanceledException ex)
+            {
+                logger.LogWarning("[CANCELLED] {Device} {Reason}", device, ex.Message);
+            }
+            catch (HttpRequestException ex)
+            {
+                logger.LogWarning("[FAILED]    {Device} {Reason}", device, ex.Message);
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
+            {
+                logger.LogWarning("[REJECTED]  {Device} {Reason}", device, ex.Message);
+            }
+            catch (Exception ex) // unexpected: keep the stack trace, keep consuming
+            {
+                logger.LogError(ex, "[ERROR]     {Device}", device);
+            }
+
+            notSaved++;
         }
 
-        logger.LogInformation("All messages processed.");
+        logger.LogInformation("Done. saved={Saved} notSaved={NotSaved}", saved, notSaved);
         lifetime.StopApplication();
     }
 }

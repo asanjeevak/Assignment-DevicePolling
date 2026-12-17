@@ -22,7 +22,7 @@ public sealed class DevicePollProcessor(
     {
         if (message.DeviceId == Guid.Empty)
         {
-            throw new ArgumentException("Device ID must not be empty.", nameof(message));
+            throw new ArgumentException("DeviceId is empty.");
         }
 
         var connector = factory.GetConnector(message.Manufacturer);

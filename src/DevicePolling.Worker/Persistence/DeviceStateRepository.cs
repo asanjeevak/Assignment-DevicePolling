@@ -18,18 +18,8 @@ public sealed class InMemoryDeviceStateRepository : IDeviceStateRepository
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        // One record per device. An older reading never overwrites a newer one.
-        _states.AddOrUpdate(
-            state.DeviceId,
-            state,
-            (_, current) => state.LastPolledAtUtc >= current.LastPolledAtUtc
-                ? state with
-                {
-                    BatteryPercent = state.BatteryPercent ?? current.BatteryPercent,
-                    PowerWatts = state.PowerWatts ?? current.PowerWatts,
-                    IsOnline = state.IsOnline ?? current.IsOnline
-                }
-                : current);
+        // One record per device. The delegate must stay side-effect free: it can run twice.
+        _states.AddOrUpdate(state.DeviceId, state, (_, current) => Merge(current, state));
 
         return Task.CompletedTask;
     }
@@ -39,4 +29,15 @@ public sealed class InMemoryDeviceStateRepository : IDeviceStateRepository
 
     public Task<IReadOnlyCollection<DeviceState>> GetAllAsync(CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyCollection<DeviceState>>(_states.Values.ToArray());
+
+    // Same rule a database upsert should follow: ignore older readings, keep known values.
+    private static DeviceState Merge(DeviceState current, DeviceState incoming) =>
+        incoming.LastPolledAtUtc < current.LastPolledAtUtc
+            ? current
+            : incoming with
+            {
+                BatteryPercent = incoming.BatteryPercent ?? current.BatteryPercent,
+                PowerWatts = incoming.PowerWatts ?? current.PowerWatts,
+                IsOnline = incoming.IsOnline ?? current.IsOnline
+            };
 }

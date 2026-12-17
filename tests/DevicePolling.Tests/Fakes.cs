@@ -42,6 +42,31 @@ public sealed class SnapshotSpyConnector : IDeviceConnector, ISnapshotReporter, 
     }
 }
 
+public sealed class IndividualCapabilitiesSpyConnector
+    : IDeviceConnector, IBatteryReporter, IPowerReporter, IOnlineStatusReporter
+{
+    public List<string> Calls { get; } = [];
+    public Manufacturer Manufacturer => Manufacturer.VoltEV;
+
+    public Task<int> GetBatteryPercentAsync(Guid deviceId, CancellationToken cancellationToken)
+    {
+        Calls.Add("battery");
+        return Task.FromResult(72);
+    }
+
+    public Task<double> GetPowerWattsAsync(Guid deviceId, CancellationToken cancellationToken)
+    {
+        Calls.Add("power");
+        return Task.FromResult(125.5);
+    }
+
+    public Task<bool> IsOnlineAsync(Guid deviceId, CancellationToken cancellationToken)
+    {
+        Calls.Add("online");
+        return Task.FromResult(false);
+    }
+}
+
 public sealed class SwitchSpyConnector : IDeviceConnector, ISwitchable
 {
     public int SwitchCalls { get; private set; }
